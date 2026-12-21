@@ -93,7 +93,7 @@ fun SettingsScreen(
                 when {
                     state.loading -> CircularProgressIndicator()
                     state.gifs.isEmpty() -> Text("Añade una carpeta para ver tus GIFs aquí")
-                    else -> GifMosaic(state.gifs, 4.dp, 8.dp, Modifier.fillMaxSize()) { 4000L }
+                    else -> GifMosaic(state.gifs, 4.dp, 8.dp, Modifier.fillMaxSize(), state.layout, state.transitions) { 4000L }
                 }
             }
 
@@ -128,6 +128,28 @@ fun SettingsScreen(
             if (state.folders.none { it.useMediaStore }) {
                 TextButton(onClick = onRequestMediaStore, Modifier.fillMaxWidth()) {
                     Text("Usar todos los GIFs de la galería")
+                }
+            }
+
+            Text("Diseño de cuadrícula", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MosaicLayout.entries.forEach { layout ->
+                    FilterChip(
+                        selected = state.layout == layout,
+                        onClick = { viewModel.setLayout(layout) },
+                        label = { Text(layout.label) }
+                    )
+                }
+            }
+            Text("Transiciones", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Activa los efectos que se mezclarán aleatoriamente en cada cuadro.")
+            TileTransition.entries.forEach { effect ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = effect in state.transitions,
+                        onCheckedChange = { viewModel.toggleTransition(effect) }
+                    )
+                    Text(effect.label)
                 }
             }
 

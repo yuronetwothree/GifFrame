@@ -3,10 +3,19 @@ package com.gifframe.app
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.rotateIn
+import androidx.compose.animation.rotateOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -37,6 +46,8 @@ fun SlideshowScreen(
     fixedSeconds: Int,
     randomMin: Int,
     randomMax: Int,
+    layout: MosaicLayout,
+    transitions: Set<TileTransition>,
     onBack: () -> Unit
 ) {
     var controlsVisible by remember { mutableStateOf(false) }
@@ -58,7 +69,7 @@ fun SlideshowScreen(
                 detectTapGestures { controlsVisible = !controlsVisible }
             }
     ) {
-        GifMosaic(gifs, gap = 3.dp, corner = 6.dp, modifier = Modifier.fillMaxSize()) {
+        GifMosaic(gifs, gap = 3.dp, corner = 6.dp, modifier = Modifier.fillMaxSize(), layout = layout, transitions = transitions) {
             val seconds = if (mode == TimingMode.FIXED) fixedSeconds
             else Random.nextInt(randomMin, randomMax + 1)
             seconds * 1000L
@@ -86,29 +97,47 @@ fun GifMosaic(
     gap: Dp,
     corner: Dp,
     modifier: Modifier = Modifier,
+    layout: MosaicLayout = MosaicLayout.TWO_BY_TWO,
+    transitions: Set<TileTransition> = setOf(TileTransition.FADE),
     nextDelayMs: () -> Long
 ) {
     if (gifs.isEmpty()) return
-    val shown = remember(gifs) {
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
+    val rows = if (landscape) layout.columns else layout.rows
+    val columns = if (landscape) layout.rows else layout.columns
+    val cellCount = rows * columns
+    val effects = transitions.ifEmpty { setOf(TileTransition.FADE) }.toList()
+    val shown = remember(gifs, cellCount) {
         val order = gifs.indices.shuffled()
-        mutableStateListOf<Int>().apply { repeat(4) { add(order[it % order.size]) } }
+        mutableStateListOf<Int>().apply { repeat(cellCount) { add(order[it % order.size]) } }
     }
-    repeat(4) { cell ->
+    val cellEffects = remember(gifs, cellCount) { mutableStateListOf<TileTransition>().apply { repeat(cellCount) { add(effects.random()) } } }
+    repeat(cellCount) { cell ->
         LaunchedEffect(gifs, cell) {
             while (true) {
                 delay(nextDelayMs())
                 val free = gifs.indices.filter { it !in shown }
-                if (free.isNotEmpty()) shown[cell] = free.random()
+                if (free.isNotEmpty()) { shown[cell] = free.random(); cellEffects[cell] = effects.random() }
             }
         }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
-        for (row in 0..1) {
+        for (row in 0 until rows) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                for (column in 0..1) {
-                    Crossfade(
-                        targetState = gifs[shown[row * 2 + column]],
-                        animationSpec = tween(700),
+                for (column in 0 until columns) {
+                    val cell = row * columns + column
+                    AnimatedContent(
+                        targetState = gifs[shown[cell]],
+                        transitionSpec = {
+                            when (cellEffects[cell]) {
+                                TileTransition.FADE -> fadeIn(tween(650)) togetherWith fadeOut(tween(650))
+                                TileTransition.SLIDE -> slideInHorizontally(tween(650)) { it } togetherWith slideOutHorizontally(tween(650)) { -it }
+                                TileTransition.ZOOM -> scaleIn(tween(650), initialScale = 0.65f) togetherWith fadeOut(tween(650))
+                                TileTransition.WIPE -> slideInHorizontally(tween(650)) { -it / 2 } + fadeIn(tween(650)) togetherWith fadeOut(tween(650))
+                                TileTransition.ROTATE -> rotateIn(tween(650), initialDegrees = -35f) + fadeIn(tween(650)) togetherWith rotateOut(tween(650), targetDegrees = 35f) + fadeOut(tween(650))
+                            }
+                        },
                         label = "gif",
                         modifier = Modifier
                             .weight(1f)

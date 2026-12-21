@@ -44,6 +44,8 @@ class MainActivity : ComponentActivity() {
             var slideshowData by remember { mutableStateOf<List<android.net.Uri>>(emptyList()) }
             var slideshowMode by remember { mutableStateOf(TimingMode.FIXED) }
             var timing by remember { mutableStateOf(Triple(10, 5, 20)) }
+            var mosaicLayout by remember { mutableStateOf(MosaicLayout.TWO_BY_TWO) }
+            var transitions by remember { mutableStateOf(TileTransition.entries.toSet()) }
 
             GifFrameTheme {
                 if (inSlideshow) {
@@ -53,6 +55,8 @@ class MainActivity : ComponentActivity() {
                         fixedSeconds = timing.first,
                         randomMin = timing.second,
                         randomMax = timing.third,
+                        layout = mosaicLayout,
+                        transitions = transitions,
                         onBack = {
                             inSlideshow = false
                             exitImmersive()
@@ -64,6 +68,8 @@ class MainActivity : ComponentActivity() {
                             slideshowData = gifs
                             slideshowMode = mode
                             timing = Triple(fixed, rmin, rmax)
+                            mosaicLayout = slideshowViewModel.state.value.layout
+                            transitions = slideshowViewModel.state.value.transitions
                             enterImmersive()
                             inSlideshow = true
                         },
