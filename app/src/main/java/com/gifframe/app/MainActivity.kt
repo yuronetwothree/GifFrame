@@ -1,8 +1,6 @@
 package com.gifframe.app
 
-import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -21,19 +19,13 @@ class MainActivity : ComponentActivity() {
 
     private val slideshowViewModel: SlideshowViewModel by viewModels()
 
-    private var mediaStoreGranted: Boolean = false
-
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) {
-                mediaStoreGranted = true
-                slideshowViewModel.includeMediaStore()
-            }
+            if (granted) slideshowViewModel.includeMediaStore()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        mediaStoreGranted = hasMediaPermission()
 
         setContent {
             var inSlideshow by remember { mutableStateOf(false) }
@@ -63,7 +55,6 @@ class MainActivity : ComponentActivity() {
                             enterImmersive()
                             inSlideshow = true
                         },
-                        mediaStorePermissionGranted = mediaStoreGranted,
                         onRequestMediaStore = { requestMediaPermissionIfNeeded() },
                         viewModel = slideshowViewModel
                     )
@@ -72,23 +63,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun mediaPermission(): String =
-        if (Build.VERSION.SDK_INT >= 33) {
-            Manifest.permission.READ_MEDIA_IMAGES
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-
-    private fun hasMediaPermission(): Boolean =
-        ContextCompat.checkSelfPermission(this, mediaPermission()) ==
-            PackageManager.PERMISSION_GRANTED
-
     private fun requestMediaPermissionIfNeeded() {
-        if (hasMediaPermission()) {
-            mediaStoreGranted = true
+        val permission = mediaPermission()
+        if (ContextCompat.checkSelfPermission(this, permission) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
             slideshowViewModel.includeMediaStore()
         } else {
-            permissionLauncher.launch(mediaPermission())
+            permissionLauncher.launch(permission)
         }
     }
 

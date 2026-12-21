@@ -27,7 +27,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 @Composable
 fun SettingsScreen(
     onStart: (List<android.net.Uri>, TimingMode, Int, Int, Int) -> Unit,
-    mediaStorePermissionGranted: Boolean,
     onRequestMediaStore: () -> Unit,
     viewModel: SlideshowViewModel = viewModel()
 ) {
@@ -51,8 +50,7 @@ fun SettingsScreen(
                         onTreePicked = { viewModel.addTreeFolder(it) },
                         folders = state.folders,
                         onRemove = { viewModel.removeFolder(it) },
-                        onAddMediaStore = onRequestMediaStore,
-                        mediaStoreEnabled = mediaStorePermissionGranted
+                        onAddMediaStore = onRequestMediaStore
                     )
                     if (state.loading) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -63,7 +61,7 @@ fun SettingsScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Button(
-                            onClick = { viewModel.refreshGifs(mediaStorePermissionGranted) },
+                            onClick = { viewModel.rescan() },
                             enabled = state.folders.isNotEmpty()
                         ) {
                             Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
@@ -106,7 +104,7 @@ fun SettingsScreen(
                         state.randomMinSeconds, state.randomMaxSeconds
                     )
                 },
-                enabled = state.gifs.isNotEmpty(),
+                enabled = state.gifs.isNotEmpty() && !state.loading,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
@@ -122,8 +120,7 @@ private fun FolderPicker(
     onTreePicked: (android.net.Uri) -> Unit,
     folders: List<FolderSource>,
     onRemove: (FolderSource) -> Unit,
-    onAddMediaStore: () -> Unit,
-    mediaStoreEnabled: Boolean
+    onAddMediaStore: () -> Unit
 ) {
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -135,7 +132,7 @@ private fun FolderPicker(
             Spacer(Modifier.width(6.dp))
             Text("Añadir carpeta local")
         }
-        if (!mediaStoreEnabled) {
+        if (folders.none { it.useMediaStore }) {
             TextButton(onClick = onAddMediaStore) {
                 Text("Usar galería del dispositivo (todos los GIFs)")
             }

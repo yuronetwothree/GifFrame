@@ -1,11 +1,18 @@
 package com.gifframe.app
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,39 +42,40 @@ class SlideshowViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<SlideshowState> = _state.asStateFlow()
 
     private val prefs = app.getSharedPreferences("gifframe", Context.MODE_PRIVATE)
+    private var scanJob: Job? = null
 
     init {
-        // Restore previously granted SAF folders across app restarts.
-        val saved = prefs.getStringSet(KEY_FOLDERS, emptySet()).orEmpty()
-        if (saved.isNotEmpty()) {
-            _state.value = _state.value.copy(folders = saved.map { FolderSource(Uri.parse(it), lastSegment(it)) })
-        }
+        // Restore the chosen sources and scan them right away.
+        val trees = prefs.getStringSet(KEY_FOLDERS, emptySet()).orEmpty()
+            .filter { it.startsWith("content://") } // drops the "null" entry older versions saved
+            .map { treeFolder(Uri.parse(it)) }
+        val gallery =
+            if (prefs.getBoolean(KEY_MEDIASTORE, false)) listOf(galleryFolder()) else emptyList()
+        _state.value = _state.value.copy(folders = trees + gallery)
+        rescan()
     }
 
     /** Adds a SAF tree chosen with OpenDocumentTree. */
     fun addTreeFolder(treeUri: Uri) {
-        val app = getApplication<Application>()
         try {
             // Persist permission so the folder survives reboots.
-            app.contentResolver.takePersistableUriPermission(
+            getApplication<Application>().contentResolver.takePersistableUriPermission(
                 treeUri,
-                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
         } catch (_: SecurityException) {
-            // Already persisted by a previous grant; ignore.
+            // The provider didn't offer a persistable grant; usable for this session.
         }
-        val folder = FolderSource(treeUri, lastSegment(treeUri.toString()))
-        val newFolders = (_state.value.folders.filter { it.uri != treeUri } + folder)
-        prefs.edit().putStringSet(KEY_FOLDERS, newFolders.map { it.uri.toString() }.toSet()).apply()
-        _state.value = _state.value.copy(folders = newFolders)
-        refreshGifs()
+        updateFolders(_state.value.folders.filter { it.uri != treeUri } + treeFolder(treeUri))
+    }
+
+    /** Adds the device gallery. Call only once the media permission is granted. */
+    fun includeMediaStore() {
+        updateFolders(_state.value.folders.filter { !it.useMediaStore } + galleryFolder())
     }
 
     fun removeFolder(folder: FolderSource) {
-        val newFolders = _state.value.folders - folder
-        prefs.edit().putStringSet(KEY_FOLDERS, newFolders.mapNotNull { it.uri?.toString() }.toSet()).apply()
-        _state.value = _state.value.copy(folders = newFolders)
-        refreshGifs()
+        updateFolders(_state.value.folders - folder)
     }
 
     fun setMode(mode: TimingMode) { _state.value = _state.value.copy(mode = mode) }
@@ -84,44 +92,73 @@ class SlideshowViewModel(app: Application) : AndroidViewModel(app) {
     fun clearError() { _state.value = _state.value.copy(error = null) }
 
     /** Re-reads GIFs from every selected source on a background dispatcher. */
-    fun refreshGifs(mediaStoreAllowed: Boolean = false) {
+    fun rescan() {
         val app = getApplication<Application>()
-        viewModelScope.launch {
-            _state.value = _state.value.copy(loading = true)
-            val result = withContext(Dispatchers.IO) {
-                val fromTrees = _state.value.folders
-                    .filter { !it.useMediaStore && it.uri != null }
-                    .flatMap { GifRepository.loadGifsFromTree(app, it.uri!!) }
-                val fromStore =
-                    if (mediaStoreAllowed) GifRepository.loadGifsFromMediaStore(app) else emptyList()
-                (fromTrees + fromStore).distinct()
-            }
-            _state.value = _state.value.copy(
-                loading = false,
-                gifs = result,
-                error = if (result.isEmpty()) "No se encontraron archivos .gif en las carpetas seleccionadas." else null
-            )
+        val folders = _state.value.folders
+        scanJob?.cancel() // only the latest selection counts
+        scanJob = viewModelScope.launch {
+            _state.value = _state.value.copy(loading = true, error = null)
+            val (gifs, problem) = withContext(Dispatchers.IO) { scan(app, folders) }
+            _state.value = _state.value.copy(loading = false, gifs = gifs, error = problem)
         }
     }
 
-    fun includeMediaStore() {
-        val app = getApplication<Application>()
-        val folder = FolderSource(null, "Galería del dispositivo (MediaStore)", useMediaStore = true)
-        val newFolders = _state.value.folders.filter { !it.useMediaStore } + folder
-        _state.value = _state.value.copy(folders = newFolders)
-        viewModelScope.launch {
-            _state.value = _state.value.copy(loading = true)
-            val result = withContext(Dispatchers.IO) {
-                val fromTrees = newFolders.filter { !it.useMediaStore && it.uri != null }
-                    .flatMap { GifRepository.loadGifsFromTree(app, it.uri!!) }
-                (fromTrees + GifRepository.loadGifsFromMediaStore(app)).distinct()
+    private suspend fun scan(app: Application, folders: List<FolderSource>): Pair<List<Uri>, String?> {
+        val gifs = ArrayList<Uri>()
+        val visited = HashSet<String>()
+        var problem: String? = null
+
+        for (folder in folders) {
+            val found = when {
+                !folder.useMediaStore ->
+                    folder.uri?.let { GifRepository.loadGifsFromTree(app, it, visited) }
+                hasMediaPermission(app) ->
+                    runCatching { GifRepository.loadGifsFromMediaStore(app) }.getOrNull()
+                else -> null
             }
-            _state.value = _state.value.copy(loading = false, gifs = result)
+            if (found != null) {
+                gifs.addAll(found)
+            } else {
+                problem = "No se pudo leer \"${folder.label}\". Quítala y vuelve a añadirla."
+            }
         }
+
+        if (problem == null && folders.isNotEmpty() && gifs.isEmpty()) {
+            problem = "No se encontraron archivos .gif en las carpetas seleccionadas."
+        }
+        return gifs.distinct() to problem
     }
 
-    private fun lastSegment(uriOrLabel: String): String =
-        uriOrLabel.substringAfterLast('/').ifBlank { uriOrLabel }
+    private fun updateFolders(folders: List<FolderSource>) {
+        prefs.edit()
+            .putStringSet(KEY_FOLDERS, folders.mapNotNull { it.uri?.toString() }.toSet())
+            .putBoolean(KEY_MEDIASTORE, folders.any { it.useMediaStore })
+            .apply()
+        _state.value = _state.value.copy(folders = folders)
+        rescan()
+    }
 
-    companion object { private const val KEY_FOLDERS = "folders" }
+    private fun treeFolder(uri: Uri): FolderSource {
+        // Tree ids look like "primary:DCIM/Gifs"; show just the last folder name.
+        val id = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrDefault(uri.toString())
+        val name = id.substringAfterLast(':').substringAfterLast('/').ifBlank { id }
+        return FolderSource(uri, name)
+    }
+
+    private fun galleryFolder() =
+        FolderSource(null, "Galería del dispositivo (MediaStore)", useMediaStore = true)
+
+    private fun hasMediaPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, mediaPermission()) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private companion object {
+        const val KEY_FOLDERS = "folders"
+        const val KEY_MEDIASTORE = "use_media_store"
+    }
 }
+
+/** The permission needed to read the gallery on this Android version. */
+fun mediaPermission(): String =
+    if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES
+    else Manifest.permission.READ_EXTERNAL_STORAGE
