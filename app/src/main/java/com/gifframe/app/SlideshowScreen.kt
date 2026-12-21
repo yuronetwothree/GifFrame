@@ -22,8 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.skydoves.landscapist.ImageOptions
 import com.skydoves.landscapist.glide.GlideImage
 import kotlinx.coroutines.delay
 import kotlin.random.Random
@@ -113,7 +115,15 @@ fun GifMosaic(
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(corner))
                     ) { uri ->
-                        GlideImage(imageModel = { uri }, modifier = Modifier.fillMaxSize())
+                        // Fit: the whole GIF is visible, keeping its proportions.
+                        GlideImage(
+                            imageModel = { uri },
+                            modifier = Modifier.fillMaxSize(),
+                            imageOptions = ImageOptions(
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.Center
+                            )
+                        )
                     }
                 }
             }
