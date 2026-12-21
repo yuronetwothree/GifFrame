@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 
 /** Playback timing mode. */
 enum class TimingMode { FIXED, RANDOM }
+enum class MosaicLayout(val rows: Int, val columns: Int, val label: String) { TWO_BY_TWO(2, 2, "2×2"), THREE_BY_TWO(2, 3, "3×2"), THREE_BY_THREE(3, 3, "3×3") }
+enum class TileTransition(val label: String) { FADE("Difuminado"), SLIDE("Deslizar"), ZOOM("Zoom"), WIPE("Barrido"), ROTATE("Giro") }
 
 /** One folder the user picked (SAF tree or the whole MediaStore). */
 data class FolderSource(val uri: Uri?, val label: String, val useMediaStore: Boolean = false)
@@ -33,6 +35,8 @@ data class SlideshowState(
     val fixedSeconds: Int = 10,
     val randomMinSeconds: Int = 5,
     val randomMaxSeconds: Int = 20,
+    val layout: MosaicLayout = MosaicLayout.TWO_BY_TWO,
+    val transitions: Set<TileTransition> = TileTransition.entries.toSet(),
     val error: String? = null,
 )
 
@@ -57,7 +61,9 @@ class SlideshowViewModel(app: Application) : AndroidViewModel(app) {
                 else TimingMode.FIXED,
             fixedSeconds = prefs.getInt("fixed", 10),
             randomMinSeconds = prefs.getInt("min", 5),
-            randomMaxSeconds = prefs.getInt("max", 20)
+            randomMaxSeconds = prefs.getInt("max", 20),
+            layout = runCatching { MosaicLayout.valueOf(prefs.getString("layout", MosaicLayout.TWO_BY_TWO.name)!!) }.getOrDefault(MosaicLayout.TWO_BY_TWO),
+            transitions = prefs.getStringSet("transitions", TileTransition.entries.map { it.name }.toSet()).orEmpty().mapNotNull { runCatching { TileTransition.valueOf(it) }.getOrNull() }.toSet().ifEmpty { setOf(TileTransition.FADE) }
         )
         rescan()
     }
@@ -89,6 +95,16 @@ class SlideshowViewModel(app: Application) : AndroidViewModel(app) {
     fun setFixedSeconds(v: Int) = saveTiming(_state.value.copy(fixedSeconds = v))
     fun setRandomRange(min: Int, max: Int) =
         saveTiming(_state.value.copy(randomMinSeconds = min, randomMaxSeconds = max))
+    fun setLayout(layout: MosaicLayout) {
+        _state.value = _state.value.copy(layout = layout)
+        prefs.edit().putString("layout", layout.name).apply()
+    }
+    fun toggleTransition(effect: TileTransition) {
+        val current = _state.value.transitions
+        val updated = if (effect in current && current.size > 1) current - effect else current + effect
+        _state.value = _state.value.copy(transitions = updated)
+        prefs.edit().putStringSet("transitions", updated.map { it.name }.toSet()).apply()
+    }
 
     private fun saveTiming(new: SlideshowState) {
         _state.value = new
