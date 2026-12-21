@@ -11,10 +11,11 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.rotateIn
+import androidx.compose.animation.rotateOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -134,7 +135,7 @@ fun GifMosaic(
                                 TileTransition.SLIDE -> slideInHorizontally(tween(650)) { it } togetherWith slideOutHorizontally(tween(650)) { -it }
                                 TileTransition.ZOOM -> scaleIn(tween(650), initialScale = 0.65f) togetherWith fadeOut(tween(650))
                                 TileTransition.WIPE -> slideInHorizontally(tween(650)) { -it / 2 } + fadeIn(tween(650)) togetherWith fadeOut(tween(650))
-                                TileTransition.ROTATE -> scaleIn(tween(650), initialScale = 0.2f) + fadeIn(tween(650)) togetherWith scaleIn(tween(650), initialScale = 1.4f) + fadeOut(tween(650))
+                                TileTransition.ROTATE -> rotateIn(tween(650), initialDegrees = -35f) + fadeIn(tween(650)) togetherWith rotateOut(tween(650), targetDegrees = 35f) + fadeOut(tween(650))
                             }
                         },
                         label = "gif",
