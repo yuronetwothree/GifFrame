@@ -1,13 +1,18 @@
 package com.gifframe.app
 
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +31,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        if (Build.VERSION.SDK_INT >= 28) {
+            // Let the slideshow use the area around the camera cutout too.
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
 
         setContent {
             var inSlideshow by remember { mutableStateOf(false) }
@@ -33,7 +45,7 @@ class MainActivity : ComponentActivity() {
             var slideshowMode by remember { mutableStateOf(TimingMode.FIXED) }
             var timing by remember { mutableStateOf(Triple(10, 5, 20)) }
 
-            MaterialTheme {
+            GifFrameTheme {
                 if (inSlideshow) {
                     SlideshowScreen(
                         gifs = slideshowData,
@@ -74,12 +86,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var immersive = false
+
     private fun enterImmersive() {
-        // Keep the screen awake while the slideshow runs.
+        immersive = true
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideSystemBars()
     }
 
     private fun exitImmersive() {
+        immersive = false
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.getInsetsController(window, window.decorView)
+            .show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    // Android brings the bars back after dialogs or app switches.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && immersive) hideSystemBars()
     }
 }

@@ -1,212 +1,166 @@
 package com.gifframe.app
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.math.roundToInt
 
-/**
- * Configuration screen: folder picker, timing mode, seconds and the
- * "start slideshow" action.
- */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    onStart: (List<android.net.Uri>, TimingMode, Int, Int, Int) -> Unit,
+    onStart: (List<Uri>, TimingMode, Int, Int, Int) -> Unit,
     onRequestMediaStore: () -> Unit,
     viewModel: SlideshowViewModel = viewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    val colors = MaterialTheme.colorScheme
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> uri?.let(viewModel::addTreeFolder) }
+    val canStart = state.gifs.isNotEmpty() && !state.loading
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("GifFrame", fontWeight = FontWeight.Bold) })
-    }) { padding ->
-        Column(
+    Scaffold(bottomBar = {
+        // Always visible, however many folders there are.
+        Row(
             Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // ---- Folder selection ----
-            ElevatedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Carpetas", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    FolderPicker(
-                        onTreePicked = { viewModel.addTreeFolder(it) },
-                        folders = state.folders,
-                        onRemove = { viewModel.removeFolder(it) },
-                        onAddMediaStore = onRequestMediaStore
-                    )
-                    if (state.loading) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Buscando GIFs…")
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Button(
-                            onClick = { viewModel.rescan() },
-                            enabled = state.folders.isNotEmpty()
-                        ) {
-                            Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Volver a escanear")
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Text("${state.gifs.size} GIFs", color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            }
-
-            // ---- Timing mode ----
-            ElevatedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Tiempo de reproducción", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    TimingControls(
-                        mode = state.mode,
-                        onModeChange = { viewModel.setMode(it) },
-                        fixedSeconds = state.fixedSeconds,
-                        onFixedChange = { viewModel.setFixedSeconds(it) },
-                        randomMin = state.randomMinSeconds,
-                        onMinChange = { viewModel.setRandomMin(it) },
-                        randomMax = state.randomMaxSeconds,
-                        onMaxChange = { viewModel.setRandomMax(it) }
-                    )
-                }
-            }
-
-            state.error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            Button(
-                onClick = {
+                .navigationBarsPadding()
+                .padding(20.dp)
+                .fillMaxWidth()
+                .height(60.dp)
+                .alpha(if (canStart) 1f else 0.35f)
+                .clip(RoundedCornerShape(30.dp))
+                .background(FrameBrush)
+                .clickable(enabled = canStart) {
                     onStart(
                         state.gifs, state.mode, state.fixedSeconds,
                         state.randomMinSeconds, state.randomMaxSeconds
                     )
                 },
-                enabled = state.gifs.isNotEmpty() && !state.loading,
-                modifier = Modifier
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.PlayArrow, null, tint = colors.onPrimary)
+            Text(
+                "Iniciar presentación", color = colors.onPrimary,
+                fontSize = 17.sp, fontWeight = FontWeight.Bold
+            )
+        }
+    }) { padding ->
+        Column(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("GifFrame", fontSize = 38.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+
+            // Live preview built from the person's own GIFs.
+            Box(
+                Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .aspectRatio(1.25f)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(FrameBrush)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.surfaceVariant),
+                contentAlignment = Alignment.Center
             ) {
-                Text("Iniciar Presentación", fontSize = 16.sp)
+                when {
+                    state.loading -> CircularProgressIndicator()
+                    state.gifs.isEmpty() -> Text("Añade una carpeta para ver tus GIFs aquí")
+                    else -> GifMosaic(state.gifs, 4.dp, 8.dp, Modifier.fillMaxSize()) { 4000L }
+                }
             }
-        }
-    }
-}
 
-@Composable
-private fun FolderPicker(
-    onTreePicked: (android.net.Uri) -> Unit,
-    folders: List<FolderSource>,
-    onRemove: (FolderSource) -> Unit,
-    onAddMediaStore: () -> Unit
-) {
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri -> uri?.let(onTreePicked) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedButton(onClick = { launcher.launch(null) }, Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.Add, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Añadir carpeta local")
-        }
-        if (folders.none { it.useMediaStore }) {
-            TextButton(onClick = onAddMediaStore) {
-                Text("Usar galería del dispositivo (todos los GIFs)")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (state.loading) "Buscando GIFs…" else "${state.gifs.size} GIFs listos",
+                    Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = viewModel::rescan, enabled = state.folders.isNotEmpty()) {
+                    Icon(Icons.Default.Refresh, "Volver a escanear")
+                }
             }
-        }
-        folders.forEach { folder ->
-            Surface(
-                tonalElevation = 1.dp,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(folder.label, Modifier.weight(1f), maxLines = 1)
-                    IconButton(onClick = { onRemove(folder) }) {
-                        Icon(Icons.Default.Delete, "Quitar", tint = Color.Gray)
+            state.error?.let { Text(it, color = colors.error) }
+
+            state.folders.forEach { folder ->
+                Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(16.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(folder.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        IconButton(onClick = { viewModel.removeFolder(folder) }) {
+                            Icon(Icons.Default.Close, "Quitar ${folder.label}")
+                        }
                     }
                 }
             }
-        }
-    }
-}
+            FilledTonalButton(onClick = { picker.launch(null) }, Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Add, null)
+                Text("Añadir carpeta")
+            }
+            if (state.folders.none { it.useMediaStore }) {
+                TextButton(onClick = onRequestMediaStore, Modifier.fillMaxWidth()) {
+                    Text("Usar todos los GIFs de la galería")
+                }
+            }
 
-@Composable
-private fun TimingControls(
-    mode: TimingMode,
-    onModeChange: (TimingMode) -> Unit,
-    fixedSeconds: Int,
-    onFixedChange: (Int) -> Unit,
-    randomMin: Int,
-    onMinChange: (Int) -> Unit,
-    randomMax: Int,
-    onMaxChange: (Int) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row {
-            FilterChip(
-                selected = mode == TimingMode.FIXED,
-                onClick = { onModeChange(TimingMode.FIXED) },
-                label = { Text("Tiempo fijo") }
-            )
-            Spacer(Modifier.width(8.dp))
-            FilterChip(
-                selected = mode == TimingMode.RANDOM,
-                onClick = { onModeChange(TimingMode.RANDOM) },
-                label = { Text("Rango aleatorio") }
-            )
-        }
-        when (mode) {
-            TimingMode.FIXED -> {
-                Text("Cada GIF se muestra ${fixedSeconds}s en los 4 cuadrantes")
-                Slider(
-                    value = fixedSeconds.toFloat(),
-                    onValueChange = { onFixedChange(it.toInt()) },
-                    valueRange = 2f..120f,
-                    steps = 118
+            Text("Ritmo", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilterChip(
+                    selected = state.mode == TimingMode.FIXED,
+                    onClick = { viewModel.setMode(TimingMode.FIXED) },
+                    label = { Text("Tiempo fijo") }
+                )
+                FilterChip(
+                    selected = state.mode == TimingMode.RANDOM,
+                    onClick = { viewModel.setMode(TimingMode.RANDOM) },
+                    label = { Text("Aleatorio") }
                 )
             }
-            TimingMode.RANDOM -> {
-                Text("Cada cuadrante cambia de GIF al azar entre ${randomMin}s y ${randomMax}s")
-                NumberRow("Mínimo (s)", randomMin, onMinChange, 2..120)
-                NumberRow("Máximo (s)", randomMax, onMaxChange, 2..300)
+            if (state.mode == TimingMode.FIXED) {
+                Text("Cambian cada ${state.fixedSeconds} s")
+                Slider(
+                    value = state.fixedSeconds.toFloat(),
+                    onValueChange = { viewModel.setFixedSeconds(it.roundToInt()) },
+                    valueRange = 2f..120f
+                )
+            } else {
+                Text("Cada cuadro cambia entre ${state.randomMinSeconds} y ${state.randomMaxSeconds} s")
+                RangeSlider(
+                    value = state.randomMinSeconds.toFloat()..state.randomMaxSeconds.toFloat(),
+                    onValueChange = {
+                        viewModel.setRandomRange(it.start.roundToInt(), it.endInclusive.roundToInt())
+                    },
+                    valueRange = 2f..300f
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun NumberRow(label: String, value: Int, onValue: (Int) -> Unit, range: IntRange) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, Modifier.weight(1f))
-        OutlinedButton(onClick = { onValue((value - 1).coerceIn(range)) }) { Text("−") }
-        Text("$value s", Modifier.padding(horizontal = 4.dp))
-        OutlinedButton(onClick = { onValue((value + 1).coerceIn(range)) }) { Text("+") }
     }
 }

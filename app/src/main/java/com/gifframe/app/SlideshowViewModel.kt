@@ -51,7 +51,14 @@ class SlideshowViewModel(app: Application) : AndroidViewModel(app) {
             .map { treeFolder(Uri.parse(it)) }
         val gallery =
             if (prefs.getBoolean(KEY_MEDIASTORE, false)) listOf(galleryFolder()) else emptyList()
-        _state.value = _state.value.copy(folders = trees + gallery)
+        _state.value = _state.value.copy(
+            folders = trees + gallery,
+            mode = if (prefs.getString("mode", null) == TimingMode.RANDOM.name) TimingMode.RANDOM
+                else TimingMode.FIXED,
+            fixedSeconds = prefs.getInt("fixed", 10),
+            randomMinSeconds = prefs.getInt("min", 5),
+            randomMaxSeconds = prefs.getInt("max", 20)
+        )
         rescan()
     }
 
@@ -78,15 +85,19 @@ class SlideshowViewModel(app: Application) : AndroidViewModel(app) {
         updateFolders(_state.value.folders - folder)
     }
 
-    fun setMode(mode: TimingMode) { _state.value = _state.value.copy(mode = mode) }
-    fun setFixedSeconds(v: Int) { _state.value = _state.value.copy(fixedSeconds = v) }
-    fun setRandomMin(v: Int) {
-        val s = _state.value
-        _state.value = s.copy(randomMinSeconds = v, randomMaxSeconds = maxOf(v, s.randomMaxSeconds))
-    }
-    fun setRandomMax(v: Int) {
-        val s = _state.value
-        _state.value = s.copy(randomMaxSeconds = v, randomMinSeconds = minOf(v, s.randomMinSeconds))
+    fun setMode(mode: TimingMode) = saveTiming(_state.value.copy(mode = mode))
+    fun setFixedSeconds(v: Int) = saveTiming(_state.value.copy(fixedSeconds = v))
+    fun setRandomRange(min: Int, max: Int) =
+        saveTiming(_state.value.copy(randomMinSeconds = min, randomMaxSeconds = max))
+
+    private fun saveTiming(new: SlideshowState) {
+        _state.value = new
+        prefs.edit()
+            .putString("mode", new.mode.name)
+            .putInt("fixed", new.fixedSeconds)
+            .putInt("min", new.randomMinSeconds)
+            .putInt("max", new.randomMaxSeconds)
+            .apply()
     }
 
     fun clearError() { _state.value = _state.value.copy(error = null) }
